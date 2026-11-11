@@ -2,6 +2,8 @@ package org.infinispan.protostream.types.java;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
@@ -49,6 +51,7 @@ import org.infinispan.protostream.SerializationContext;
 import org.infinispan.protostream.WrappedMessage;
 import org.infinispan.protostream.config.Configuration;
 import org.jboss.logging.Logger;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -195,6 +198,22 @@ public class TypesMarshallingTest {
          testConfiguration.method.marshallAndUnmarshallTest(bookArray(), context, true);
       } else {
          testConfiguration.method.marshallAndUnmarshallTest(bookCollection(testConfiguration.collectionBuilder), context, false);
+      }
+   }
+
+   @Test
+   public void testContainerEnvelopeIsNotSplitAsMessage() throws IOException {
+      for (boolean wrapCollectionElements : new boolean[]{true, false}) {
+         ImmutableSerializationContext ctx = newContext(wrapCollectionElements);
+         // message elements are written like a wrapped message (type discriminator + WRAPPED_MESSAGE),
+         // unlike primitive elements: that is the shape that must not be mistaken for a message
+         byte[] wrapped = ProtobufUtil.toWrappedByteArray(ctx, new ArrayList<>(Arrays.asList(bookArray())), 512);
+
+         // a list/array is written into the same envelope kind as a message, with each element also
+         // using the wrapped-message field, so a splitter must treat the whole envelope as a container
+         assertTrue(ProtobufUtil.trySplitWrappedMessage(wrapped).isEmpty(),
+               "wrapCollectionElements=" + wrapCollectionElements);
+         assertThrows(IllegalArgumentException.class, () -> ProtobufUtil.splitWrappedMessage(wrapped));
       }
    }
 

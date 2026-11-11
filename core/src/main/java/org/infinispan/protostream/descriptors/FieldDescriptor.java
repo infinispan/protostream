@@ -158,6 +158,14 @@ public class FieldDescriptor extends AnnotatedDescriptorImpl implements Annotate
       if (!hasDefaultValue()) {
          return null;
       }
+      if (getJavaType() == JavaType.ENUM) {
+         // an enum default is declared by name; JavaType.ENUM cannot resolve it without the descriptor
+         EnumValueDescriptor value = enumType == null ? null : enumType.findValueByName(defaultValue);
+         if (value == null) {
+            throw new DescriptorParserException("Invalid default value '" + defaultValue + "' for enum field '" + getFullName() + "'");
+         }
+         return value.getNumber();
+      }
       return getJavaType().fromString(defaultValue);
    }
 

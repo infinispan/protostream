@@ -5,8 +5,10 @@ import static org.infinispan.protostream.domain.Account.Currency.BRL;
 import static org.infinispan.protostream.domain.Account.Currency.USD;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +33,7 @@ import org.infinispan.protostream.domain.Address;
 import org.infinispan.protostream.domain.Item;
 import org.infinispan.protostream.domain.Numerics;
 import org.infinispan.protostream.domain.User;
+import org.infinispan.protostream.descriptors.WireType;
 import org.infinispan.protostream.test.AbstractProtoStreamTest;
 import org.junit.jupiter.api.Test;
 
@@ -1312,5 +1315,284 @@ public class ProtobufUtilTest extends AbstractProtoStreamTest {
        String converted = ProtobufUtil.toCanonicalJSON(ctx, protobuf);
        assertValid(converted);
        assertEquals(json.replaceAll("[\\s\\n]+", ""), converted);
+    }
+
+    @Test
+    public void testSplitJoinWrappedMessageRoundTrip() throws Exception {
+       ImmutableSerializationContext ctx = createContext();
+
+       User user = new User();
+       user.setId(1);
+       user.setName("John");
+       byte[] wrapped = ProtobufUtil.toWrappedByteArray(ctx, user);
+
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(wrapped);
+       // User is registered with a numeric type id
+       assertEquals(100042, parts.typeId());
+       assertNull(parts.typeName());
+
+       // joining the parts reproduces the original envelope byte-for-byte
+       byte[] joined = ProtobufUtil.joinWrappedMessage(null, parts.typeId(), parts.message());
+       assertArrayEquals(wrapped, joined);
+       User decoded = ProtobufUtil.fromWrappedByteArray(ctx, joined);
+       assertEquals(1, decoded.getId());
+       assertEquals("John", decoded.getName());
+    }
+
+    @Test
+    public void testSplitJoinWithTypeName() throws Exception {
+       byte[] inner = new byte[]{0x0A, 0x03, 'a', 'b', 'c'};
+       byte[] wrapped = ProtobufUtil.joinWrappedMessage("sample_bank_account.User", null, inner);
+
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(wrapped);
+       assertEquals("sample_bank_account.User", parts.typeName());
+       assertNull(parts.typeId());
+       assertArrayEquals(inner, parts.message());
+
+       assertArrayEquals(wrapped, ProtobufUtil.joinWrappedMessage(parts.typeName(), null, parts.message()));
+    }
+
+    @Test
+    public void testSplitIgnoresUnknownEnvelopeFields() throws Exception {
+       ImmutableSerializationContext ctx = createContext();
+       User user = new User();
+       user.setId(1);
+       user.setName("John");
+       Integer typeId = ctx.getDescriptorByName("sample_bank_account.User").getTypeId();
+       byte[] inner = ProtobufUtil.toByteArray(ctx, user);
+
+       // typeId, genuinely unknown envelope fields (varint, fixed64, group), then the wrapped message
+       byte[] unknown = new byte[]{
+             (byte) 0xA0, 0x06, 0x09,                              // unknown field 100 (varint) = 9
+             (byte) 0xA9, 0x06, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, // unknown field 101 (fixed64)
+             (byte) 0xB3, 0x06, 0x08, 0x09, (byte) 0xB4, 0x06      // unknown field 102 (group) { 1: 9 }
+       };
+       byte[] wrapped = concat(concat(concat(
+             varint((WrappedMessage.WRAPPED_TYPE_ID << 3) | WireType.WIRETYPE_VARINT), varint(typeId)),
+             unknown), messageField(inner));
+
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(wrapped);
+       assertEquals(typeId, parts.typeId());
+       assertNull(parts.typeName());
+       assertArrayEquals(inner, parts.message());
+
+       // the unknown envelope fields are not carried over, but the joined envelope is readable
+       byte[] joined = ProtobufUtil.joinWrappedMessage(null, parts.typeId(), parts.message());
+       User decoded = ProtobufUtil.fromWrappedByteArray(ctx, joined);
+       assertEquals(user.getId(), decoded.getId());
+       assertFalse(Arrays.equals(wrapped, joined));
+    }
+
+    @Test
+    public void testSplitOneofLastFieldWins() throws Exception {
+       byte[] name = new byte[]{(byte) 0x82, 0x01, 0x03, 'a', 'b', 'c'};
+       byte[] id = new byte[]{(byte) 0x98, 0x01, 0x2A};
+       byte[] message = messageField(new byte[]{0x08, 0x01});
+
+       // type name first, type id second: the id wins
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(concat(concat(name, id), message));
+       assertEquals(42, parts.typeId());
+       assertNull(parts.typeName());
+       assertArrayEquals(new byte[]{0x08, 0x01}, parts.message());
+       // type id first, type name second: the name wins
+       ProtobufUtil.WrappedMessageParts parts2 = ProtobufUtil.splitWrappedMessage(concat(concat(id, name), message));
+       assertEquals("abc", parts2.typeName());
+       assertNull(parts2.typeId());
+    }
+
+    @Test
+    public void testSplitAcceptsHighFieldNumbers() throws Exception {
+       // field numbers 2^28 (tag 0x80000000) and 2^29 - 1 (tag 0xFFFFFFF8) are legal
+       byte[] unknown = new byte[]{
+             (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x08, 0x01,
+             (byte) 0xF8, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x0F, 0x02
+       };
+       // no message: accepted and reported as not a wrapped message
+       assertTrue(ProtobufUtil.trySplitWrappedMessage(unknown).isEmpty());
+
+       byte[] wrapped = concat(unknown, concat(concat(
+             varint((WrappedMessage.WRAPPED_TYPE_ID << 3) | WireType.WIRETYPE_VARINT), varint(42)),
+             messageField(new byte[]{0x08, 0x01})));
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(wrapped);
+       assertEquals(42, parts.typeId());
+       assertArrayEquals(new byte[]{0x08, 0x01}, parts.message());
+    }
+
+    @Test
+    public void testSplitNonMessageEnvelopesHaveNoMessage() throws Exception {
+       byte[][] envelopes = {
+             new byte[]{0x28, 0x2A},                                     // wrapped int32 42
+             new byte[]{0x4A, 0x01, 'x'},                                 // wrapped string "x"
+             new byte[]{(byte) 0x98, 0x01, 0x2A, (byte) 0x90, 0x01, 0x01}, // wrapped enum 1 with typeId
+             new byte[]{(byte) 0xD0, 0x01, 0x01},                         // wrappedEmpty marker
+             new byte[0],                                                 // top level null: empty envelope
+             new byte[]{(byte) 0xD8, 0x01, 0x00, (byte) 0xE8, 0x01, 0x01,
+                        (byte) 0xF2, 0x01, 0x00}                          // container: size 0, typeId 1
+       };
+       for (byte[] envelope : envelopes) {
+          assertTrue(ProtobufUtil.trySplitWrappedMessage(envelope).isEmpty(), Arrays.toString(envelope));
+          assertThrows(IllegalArgumentException.class, () -> ProtobufUtil.splitWrappedMessage(envelope));
+       }
+    }
+
+    @Test
+    public void testSplitContainerEnvelopeWithElementsHasNoMessage() throws Exception {
+       // A list/array envelope as the writer produces it: container size, container type id, the
+       // container's own message, and then one wrapped entry per element in the same envelope. The
+       // per-element entries reuse WRAPPED_MESSAGE, so they must not be mistaken for a wrapped message.
+       byte[] envelope = concat(new byte[]{
+             (byte) 0xD8, 0x01, 0x01,                                     // container size: 1
+             (byte) 0xE8, 0x01, 0x01,                                     // container typeId: 1
+             (byte) 0xF2, 0x01, 0x00                                      // container message (empty)
+       }, new byte[]{
+             (byte) 0x98, 0x01, 0x01,                                     // element typeId: 1
+             (byte) 0x8A, 0x01, 0x02, 0x08, 0x01                          // element message { x: 1 }
+       });
+
+       assertTrue(ProtobufUtil.trySplitWrappedMessage(envelope).isEmpty(),
+             "a container with elements is not a wrapped message");
+       assertThrows(IllegalArgumentException.class, () -> ProtobufUtil.splitWrappedMessage(envelope));
+    }
+
+    @Test
+    public void testSplitRejectsInvalidWrappedMessages() {
+       // a wrapped message without a type discriminator
+       assertThrows(MalformedProtobufException.class,
+             () -> ProtobufUtil.splitWrappedMessage(new byte[]{(byte) 0x8A, 0x01, 0x02, 0x08, 0x01}));
+       // a message accompanied by another member of the scalarOrMessage oneof
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{
+             0x28, 0x2A, (byte) 0x98, 0x01, 0x2A, (byte) 0x8A, 0x01, 0x02, 0x08, 0x01}));
+       // a type id wider than uint32
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{
+             (byte) 0x98, 0x01, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x01}));
+    }
+
+    @Test
+    public void testJoinWrappedMessageValidation() throws Exception {
+       assertThrows(IllegalArgumentException.class,
+             () -> ProtobufUtil.joinWrappedMessage("sample_bank_account.User", 42, new byte[0]));
+       assertThrows(IllegalArgumentException.class,
+             () -> ProtobufUtil.joinWrappedMessage(null, null, new byte[0]));
+       assertThrows(NullPointerException.class,
+             () -> ProtobufUtil.joinWrappedMessage("sample_bank_account.User", null, null));
+
+       // an empty message is a valid wrapped message
+       byte[] joined = ProtobufUtil.joinWrappedMessage("sample_bank_account.User", null, new byte[0]);
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(joined);
+       assertEquals("sample_bank_account.User", parts.typeName());
+       assertArrayEquals(new byte[0], parts.message());
+    }
+
+    @Test
+    public void testWrappedMessagePartsValidation() {
+       assertThrows(IllegalArgumentException.class,
+             () -> new ProtobufUtil.WrappedMessageParts(null, null, new byte[0]));
+       assertThrows(IllegalArgumentException.class,
+             () -> new ProtobufUtil.WrappedMessageParts("sample_bank_account.User", 1, new byte[0]));
+       assertThrows(NullPointerException.class,
+             () -> new ProtobufUtil.WrappedMessageParts("sample_bank_account.User", null, null));
+    }
+
+    private static byte[] messageField(byte[] message) {
+       return concat(concat(
+             varint((WrappedMessage.WRAPPED_MESSAGE << 3) | WireType.WIRETYPE_LENGTH_DELIMITED),
+             varint(message.length)), message);
+    }
+
+    private static byte[] varint(long value) {
+       byte[] buffer = new byte[10];
+       int size = 0;
+       while ((value & ~0x7FL) != 0) {
+          buffer[size++] = (byte) ((value & 0x7F) | 0x80);
+          value >>>= 7;
+       }
+       buffer[size++] = (byte) value;
+       return Arrays.copyOf(buffer, size);
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+       byte[] out = new byte[a.length + b.length];
+       System.arraycopy(a, 0, out, 0, a.length);
+       System.arraycopy(b, 0, out, a.length, b.length);
+       return out;
+    }
+
+    @Test
+    public void testSplitMalformedWrapped() throws Exception {
+       // truncated typeId varint
+      assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{(byte) 0x98, 0x01, (byte) 0xEE}));
+       // message length longer than the remaining bytes
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{(byte) 0x8A, 0x01, 0x05, 0x0A}));
+       // unterminated group in the envelope
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{0x3B, 0x08, 0x09}));
+       // length inside a group whose int cast is negative (2^31) must not move the position out of bounds
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{0x3B, 0x0A, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x08}));
+       // length inside a group that points back at the tag start must not loop forever
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{0x3B, 0x0A, (byte) 0xF5, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x01}));
+       // fixed64 field with fewer than 8 remaining bytes
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{(byte) 0x91, 0x02, 0x01, 0x02, 0x03, 0x04}));
+       // END_GROUP field number does not match the open group
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{0x3B, 0x08, 0x09, 0x44}));
+       // length near Long.MAX_VALUE overflows a pos+length bounds check; must not escape as an unchecked exception
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{(byte) 0x8A, 0x01, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF,
+                   (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x00}));
+       // field number above the protobuf maximum (2^29 - 1)
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(
+             new byte[]{(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x10}));
+       // a tag wider than 32 bits must not be truncated into a valid low field number (2^32 + 16 here)
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{
+             (byte) 0x82, (byte) 0x81, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x01, 0x03, 'a', 'b', 'c'}));
+       // the same out-of-range tag nested in a group body is rejected too
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(new byte[]{
+             0x3B, (byte) 0x82, (byte) 0x81, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x01, 0x03, 'a', 'b', 'c', 0x3C}));
+       // a length varint overflowing 64 bits (2^64) must not wrap to a zero length
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.splitWrappedMessage(concat(
+             new byte[]{(byte) 0x98, 0x01, 0x2A}, concat(new byte[]{(byte) 0x8A, 0x01}, concat(
+                   new byte[]{(byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80,
+                              (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80}, new byte[]{0x02})))));
+       // an overflowing tag must not wrap to a valid low field number (field 50 here)
+       assertThrows(MalformedProtobufException.class, () -> ProtobufUtil.trySplitWrappedMessage(
+             new byte[]{(byte) 0x90, (byte) 0x83, (byte) 0x80, (byte) 0x80, (byte) 0x80,
+                        (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x02, 0x07}));
+    }
+
+    @Test
+    public void testSplitAcceptsTenByteVarintValue() throws Exception {
+       // unknown envelope field 50, varint value Long.MIN_VALUE (valid ten-byte encoding)
+       byte[] tenByteValue = new byte[]{
+             (byte) 0x90, 0x03, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80,
+             (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x01
+       };
+       byte[] wrapped = concat(tenByteValue, concat(
+             new byte[]{(byte) 0x98, 0x01, 0x2A},
+             new byte[]{(byte) 0x8A, 0x01, 0x02, 0x08, 0x01}));
+       ProtobufUtil.WrappedMessageParts parts = ProtobufUtil.splitWrappedMessage(wrapped);
+       assertEquals(42, parts.typeId());
+       assertArrayEquals(new byte[]{0x08, 0x01}, parts.message());
+    }
+
+    @Test
+    public void testWrappedMessagePartsValueSemanticsAndDefensiveCopies() throws Exception {
+       byte[] inner = new byte[]{0x0A, 0x01, 0x7A};
+       byte[] wrapped = ProtobufUtil.joinWrappedMessage("sample_bank_account.User", null, inner);
+
+       ProtobufUtil.WrappedMessageParts first = ProtobufUtil.splitWrappedMessage(wrapped);
+       ProtobufUtil.WrappedMessageParts second = ProtobufUtil.splitWrappedMessage(wrapped);
+
+       // record value semantics: byte[] components compare by content, not identity
+       assertEquals(first, second);
+       assertEquals(first.hashCode(), second.hashCode());
+       assertTrue(first.toString().contains("sample_bank_account.User"));
+
+       // array components are copied on access, so they cannot be used to mutate the parts
+       byte[] message = first.message();
+       assertNotSame(message, first.message());
+       message[0] = 0x7F;
+       assertArrayEquals(inner, first.message());
     }
 }
