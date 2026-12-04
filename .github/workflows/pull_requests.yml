@@ -52,6 +52,25 @@ jobs:
           min-coverage-overall: 40
           min-coverage-changed-files: 60
 
+  compatibility:
+    name: API Compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          java-version: 17
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Build and install
+        run: ./mvnw -B clean install -DskipTests -Dansi.strip=true
+
+      - name: Check API compatibility
+        run: ./mvnw -B -N -PcompatibilityCheck verify -Dansi.strip=true
+
   jdk-summary:
     name: JDK Build Summary
     runs-on: ubuntu-latest
