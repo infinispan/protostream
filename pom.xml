@@ -19,6 +19,11 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!--
+            Baseline for the japicmp API compatibility check. Use the latest release of the previous
+            minor line, bump it when a new minor line starts, and reset it only on a major release.
+        -->
+        <protostream.old.version>6.0.14</protostream.old.version>
     </properties>
 
     <scm>
@@ -154,6 +159,88 @@
                                         <exclude>org/infinispan/protostream/impl/parser/TokenMgrError.class</exclude>
                                     </excludes>
                                 </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>compatibilityCheck</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.github.siom79.japicmp</groupId>
+                        <artifactId>japicmp-maven-plugin</artifactId>
+                        <version>${version.maven.japicmp}</version>
+                        <inherited>false</inherited>
+                        <configuration>
+                            <oldVersions>
+                                <dependency>
+                                    <groupId>org.infinispan.protostream</groupId>
+                                    <artifactId>protostream</artifactId>
+                                    <version>${protostream.old.version}</version>
+                                </dependency>
+                                <dependency>
+                                    <groupId>org.infinispan.protostream</groupId>
+                                    <artifactId>protostream-types</artifactId>
+                                    <version>${protostream.old.version}</version>
+                                </dependency>
+                            </oldVersions>
+                            <newVersions>
+                                <dependency>
+                                    <groupId>org.infinispan.protostream</groupId>
+                                    <artifactId>protostream</artifactId>
+                                    <version>${project.version}</version>
+                                </dependency>
+                                <dependency>
+                                    <groupId>org.infinispan.protostream</groupId>
+                                    <artifactId>protostream-types</artifactId>
+                                    <version>${project.version}</version>
+                                </dependency>
+                            </newVersions>
+                            <parameter>
+                                <ignoreMissingClasses>false</ignoreMissingClasses>
+                                <resolveSeparateClassPaths>true</resolveSeparateClassPaths>
+                                <skipPomModules>false</skipPomModules>
+                                <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
+                                <breakBuildOnSourceIncompatibleModifications>true</breakBuildOnSourceIncompatibleModifications>
+                                <overrideCompatibilityChangeParameters>
+                                    <overrideCompatibilityChangeParameter>
+                                        <compatibilityChange>METHOD_NEW_DEFAULT</compatibilityChange>
+                                        <binaryCompatible>true</binaryCompatible>
+                                        <sourceCompatible>true</sourceCompatible>
+                                    </overrideCompatibilityChangeParameter>
+                                </overrideCompatibilityChangeParameters>
+                                <includes>
+                                    <!-- protostream (core) public API -->
+                                    <include>org.infinispan.protostream</include>
+                                    <include>org.infinispan.protostream.annotations</include>
+                                    <include>org.infinispan.protostream.config</include>
+                                    <include>org.infinispan.protostream.containers</include>
+                                    <include>org.infinispan.protostream.descriptors</include>
+                                    <include>org.infinispan.protostream.descriptors.namespace</include>
+                                    <include>org.infinispan.protostream.exception</include>
+                                    <include>org.infinispan.protostream.schema</include>
+                                    <!-- protostream-types public API -->
+                                    <include>org.infinispan.protostream.types</include>
+                                    <include>org.infinispan.protostream.types.java</include>
+                                    <include>org.infinispan.protostream.types.java.arrays</include>
+                                    <include>org.infinispan.protostream.types.java.collections</include>
+                                    <include>org.infinispan.protostream.types.java.math</include>
+                                    <include>org.infinispan.protostream.types.java.time</include>
+                                    <include>org.infinispan.protostream.types.java.util</include>
+                                    <include>org.infinispan.protostream.types.protobuf</include>
+                                </includes>
+                                <includeExclusively>true</includeExclusively>
+                            </parameter>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>cmp</goal>
+                                </goals>
                             </execution>
                         </executions>
                     </plugin>

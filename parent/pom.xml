@@ -69,6 +69,7 @@
         <version.scm.plugin>2.2.1</version.scm.plugin>
         <version.source.plugin>3.4.0</version.source.plugin>
         <version.surefire.plugin>3.5.6</version.surefire.plugin>
+        <version.maven.japicmp>0.28.0</version.maven.japicmp>
         <version.maven.javacc>3.2.1</version.maven.javacc>
         <version.maven.sonatype.central>0.11.1</version.maven.sonatype.central>
         <version.maven.gpg>3.2.8</version.maven.gpg>
