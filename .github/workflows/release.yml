@@ -103,6 +103,21 @@ jobs:
       - name: Next Version
         run: |
           ./mvnw -B versions:set -DnewVersion=${{ steps.resolve-versions.outputs.NEXT_VERSION }} -DprocessAllModules=true
+
+          # Keep the japicmp baseline on the latest release of the previous minor line. It
+          # advances when a new minor or major line starts, and tracks every patch while the
+          # first (.0) line of a major is being maintained.
+          RELEASE_VERSION="${{ steps.resolve-versions.outputs.RELEASE_VERSION }}"
+          NEXT_VERSION="${{ steps.resolve-versions.outputs.NEXT_VERSION }}"
+          RELEASE_MAJOR="${RELEASE_VERSION%%.*}"
+          RELEASE_MINOR="$(echo "$RELEASE_VERSION" | cut -d. -f2)"
+          NEXT_STABLE="${NEXT_VERSION%-SNAPSHOT}"
+          NEXT_MAJOR="${NEXT_STABLE%%.*}"
+          NEXT_MINOR="$(echo "$NEXT_STABLE" | cut -d. -f2)"
+          if [ "$RELEASE_MAJOR" != "$NEXT_MAJOR" ] || [ "$RELEASE_MINOR" != "$NEXT_MINOR" ] || [ "$RELEASE_MINOR" = "0" ]; then
+            sed -i "s|<protostream.old.version>[^<]*</protostream.old.version>|<protostream.old.version>${RELEASE_VERSION}</protostream.old.version>|" pom.xml
+          fi
+
           git commit -a -m "Next version ${{ steps.resolve-versions.outputs.NEXT_VERSION }}" --no-verify
 
       - name: Push changes

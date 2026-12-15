@@ -53,7 +53,7 @@
 * **Coding style:** Skip checkstyle with `-Dcheckstyle.skip` during development. Format code before committing.
 * **Commit logs:** Must start with `[#00000] Summary` (issue number)
 * **Git branches:** Name as `issueid/issue_summary`, use `origin/main` as upstream
-* **API compatibility:** the public packages of `protostream` and `protostream-types` are checked with japicmp (`-PcompatibilityCheck`) against `protostream.old.version` in the root `pom.xml`. `*.impl.*` packages are not API and are excluded; bump the baseline at each new minor release and reset it only on a major release.
+* **API compatibility:** the public packages of `protostream` and `protostream-types` are checked with japicmp (`-PcompatibilityCheck`) against `protostream.old.version` in the root `pom.xml`. `*.impl.*` packages are not API and are excluded. The baseline is the latest release of the previous minor line (the `.0` line of a major tracks its latest patch); the release workflow advances it automatically.
 
 ## Related Projects
 * **Infinispan:** The main consumer of ProtoStream — source code is in ../infinispan

@@ -74,14 +74,14 @@ jobs:
   jdk-summary:
     name: JDK Build Summary
     runs-on: ubuntu-latest
-    needs: jdk
+    needs: [jdk, compatibility]
     if: always()
     steps:
-      - name: Check matrix job outcomes
+      - name: Check job outcomes
         run: |
-          if [[ "${{ needs.jdk.result }}" != "success" ]]; then
-            echo "One or more matrix jobs failed."
+          if [[ "${{ needs.jdk.result }}" != "success" || "${{ needs.compatibility.result }}" != "success" ]]; then
+            echo "One or more jobs failed."
             exit 1
           else
-            echo "All matrix jobs succeeded."
+            echo "All jobs succeeded."
           fi

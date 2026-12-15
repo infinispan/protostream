@@ -205,34 +205,17 @@
                                 <skipPomModules>false</skipPomModules>
                                 <breakBuildOnBinaryIncompatibleModifications>true</breakBuildOnBinaryIncompatibleModifications>
                                 <breakBuildOnSourceIncompatibleModifications>true</breakBuildOnSourceIncompatibleModifications>
-                                <overrideCompatibilityChangeParameters>
-                                    <overrideCompatibilityChangeParameter>
-                                        <compatibilityChange>METHOD_NEW_DEFAULT</compatibilityChange>
-                                        <binaryCompatible>true</binaryCompatible>
-                                        <sourceCompatible>true</sourceCompatible>
-                                    </overrideCompatibilityChangeParameter>
-                                </overrideCompatibilityChangeParameters>
                                 <includes>
-                                    <!-- protostream (core) public API -->
+                                    <!-- Public API namespaces; sub-packages are included recursively -->
                                     <include>org.infinispan.protostream</include>
-                                    <include>org.infinispan.protostream.annotations</include>
-                                    <include>org.infinispan.protostream.config</include>
-                                    <include>org.infinispan.protostream.containers</include>
-                                    <include>org.infinispan.protostream.descriptors</include>
-                                    <include>org.infinispan.protostream.descriptors.namespace</include>
-                                    <include>org.infinispan.protostream.exception</include>
-                                    <include>org.infinispan.protostream.schema</include>
-                                    <!-- protostream-types public API -->
                                     <include>org.infinispan.protostream.types</include>
-                                    <include>org.infinispan.protostream.types.java</include>
-                                    <include>org.infinispan.protostream.types.java.arrays</include>
-                                    <include>org.infinispan.protostream.types.java.collections</include>
-                                    <include>org.infinispan.protostream.types.java.math</include>
-                                    <include>org.infinispan.protostream.types.java.time</include>
-                                    <include>org.infinispan.protostream.types.java.util</include>
-                                    <include>org.infinispan.protostream.types.protobuf</include>
                                 </includes>
-                                <includeExclusively>true</includeExclusively>
+                                <excludes>
+                                    <!-- Implementation packages are not API -->
+                                    <exclude>org.infinispan.protostream.impl</exclude>
+                                    <exclude>org.infinispan.protostream.annotations.impl</exclude>
+                                    <exclude>org.infinispan.protostream.config.impl</exclude>
+                                </excludes>
                             </parameter>
                         </configuration>
                         <executions>

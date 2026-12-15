@@ -67,9 +67,11 @@ The build fails on any binary or source incompatible change to the packages list
 API and are excluded from the check. If a breaking change is intentional, use `-Djapicmp.skip=true`
 and explain it in the pull request; breaking changes are only expected on a major release.
 
-The baseline is the `protostream.old.version` property in the root `pom.xml`; it must be a released
-version of the previous line. Bump it when starting a new minor release line (for example, from
-`6.0.x` to `6.1.x`) and reset it only on a major release.
+The baseline is the `protostream.old.version` property in the root `pom.xml`. It is the latest
+release of the previous minor line: while `6.1.x` is developed it stays on the newest `6.0.x`
+release, and it is bumped when `6.2.x` starts. While the `.0` line of a major is maintained, it
+tracks the latest patch of that line. The release workflow updates it automatically and resets it
+on a major release.
 
 ## Commit
 
