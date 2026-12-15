@@ -51,6 +51,28 @@ Code away...
 
 The Infinispan family projects share the same style conventions. Please refer to our [Contributing Guide](https://infinispan.org/docs/dev/titles/contributing/contributing.html) for more details.
 
+## API compatibility
+
+The public Java API of the `protostream` and `protostream-types` artifacts is checked with
+[japicmp](https://siom79.github.io/japicmp/) against the previous release. The check is not part
+of the default build; run it after installing the current snapshot:
+
+```shell
+./mvnw clean install -DskipTests
+./mvnw -N -PcompatibilityCheck verify
+```
+
+The build fails on any binary or source incompatible change to the packages listed in the
+`compatibilityCheck` profile in the root `pom.xml`. Implementation packages (`*.impl.*`) are not
+API and are excluded from the check. If a breaking change is intentional, use `-Djapicmp.skip=true`
+and explain it in the pull request; breaking changes are only expected on a major release.
+
+The baseline is the `protostream.old.version` property in the root `pom.xml`. It is the latest
+release of the previous minor line: while `6.1.x` is developed it stays on the newest `6.0.x`
+release, and it is bumped when `6.2.x` starts. While the `.0` line of a major is maintained, it
+tracks the latest patch of that line. The release workflow updates it automatically and resets it
+on a major release.
+
 ## Commit
 
 * Make commits of logical units.
