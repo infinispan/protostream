@@ -557,7 +557,7 @@ public final class WrappedMessage {
                   int length = in.readInt32();
                   int oldLimit = in.pushLimit(length);
                   BaseMarshallerDelegate<T> marshallerDelegate = delegateForType((SerializationContextImpl) ctx, typeId, typeName);
-                  value = marshallerDelegate.unmarshall((ProtobufTagMarshaller.ReadContext) in, null);
+                  value = unmarshallMessage(marshallerDelegate, (ProtobufTagMarshaller.ReadContext) in);
                   in.popLimit(oldLimit);
                   valueProvided = true;
                } else {
@@ -602,10 +602,13 @@ public final class WrappedMessage {
       if (messageBytes != null) {
          // it's a Message type
          TagReaderImpl nestedInput = TagReaderImpl.newInstance(ctx, messageBytes);
-         return marshallerDelegate.unmarshall(nestedInput, null);
+         return unmarshallMessage(marshallerDelegate, nestedInput);
       } else {
          // it's an Enum
-         EnumMarshaller<?> marshaller = (EnumMarshaller<?>) marshallerDelegate.getMarshaller();
+         if (!(marshallerDelegate.getMarshaller() instanceof EnumMarshaller<?> marshaller)) {
+            throw new IOException("Invalid WrappedMessage encoding. Protobuf type "
+                  + marshallerDelegate.getMarshaller().getTypeName() + " is not an enum and has no message bytes.");
+         }
          T e = (T) marshaller.decode(enumValue);
          if (e == null) {
             // Unknown enum value cause by schema evolution. We cannot handle data loss here so we throw!
@@ -613,6 +616,14 @@ public final class WrappedMessage {
          }
          return e;
       }
+   }
+
+   private static <T> T unmarshallMessage(BaseMarshallerDelegate<T> marshallerDelegate, ProtobufTagMarshaller.ReadContext in) throws IOException {
+      if (marshallerDelegate.getMarshaller() instanceof EnumMarshaller<?> marshaller) {
+         throw new IOException("Invalid WrappedMessage encoding. Protobuf type " + marshaller.getTypeName()
+               + " is an enum but has message bytes.");
+      }
+      return marshallerDelegate.unmarshall(in, null);
    }
 
    private static <T> BaseMarshallerDelegate<T> delegateForType(SerializationContextImpl ctx, int typeId, String typeName) {
