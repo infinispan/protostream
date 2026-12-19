@@ -34,6 +34,7 @@ import org.infinispan.protostream.domain.Item;
 import org.infinispan.protostream.domain.Numerics;
 import org.infinispan.protostream.domain.User;
 import org.infinispan.protostream.descriptors.WireType;
+import org.infinispan.protostream.impl.TagWriterImpl;
 import org.infinispan.protostream.test.AbstractProtoStreamTest;
 import org.junit.jupiter.api.Test;
 
@@ -116,6 +117,50 @@ public class ProtobufUtilTest extends AbstractProtoStreamTest {
 
       assertThrows(IllegalStateException.class, () ->
             ProtobufUtil.fromWrappedByteArray(ctx, userBytesWithPadding));
+   }
+
+   @Test
+   public void testFromWrappedByteArrayMessageTypeWithoutMessage() throws Exception {
+      ImmutableSerializationContext ctx = createContext();
+
+      // wrappedTypeId twice, the last one being 0 (WrappedMessage itself), and no wrappedMessage
+      byte[] repeatedTypeId = {(byte) 0x98, 0x01, 0x28, (byte) 0x98, 0x01, 0x00};
+      assertThat(assertThrows(IOException.class, () -> ProtobufUtil.fromWrappedByteArray(ctx, repeatedTypeId)))
+            .hasMessageContaining("Invalid WrappedMessage encoding");
+
+      // a message type name paired with an enum value
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      TagWriter writer = TagWriterImpl.newInstance(ctx, out);
+      writer.writeString(WrappedMessage.WRAPPED_TYPE_NAME, "sample_bank_account.User");
+      writer.writeEnum(WrappedMessage.WRAPPED_ENUM, 1);
+      writer.flush();
+      assertThat(assertThrows(IOException.class, () -> ProtobufUtil.fromWrappedByteArray(ctx, out.toByteArray())))
+            .hasMessageContaining("Invalid WrappedMessage encoding");
+
+      // a real enum still works
+      byte[] wrappedEnum = ProtobufUtil.toWrappedByteArray(ctx, BRL);
+      assertEquals(BRL, ProtobufUtil.<Account.Currency>fromWrappedByteArray(ctx, wrappedEnum));
+   }
+
+   @Test
+   public void testFromWrappedByteArrayEnumTypeWithMessage() throws Exception {
+      ImmutableSerializationContext ctx = createContext();
+
+      // the type can come before or after the message bytes, and the two orders are read differently
+      for (boolean typeFirst : new boolean[]{true, false}) {
+         ByteArrayOutputStream out = new ByteArrayOutputStream();
+         TagWriter writer = TagWriterImpl.newInstance(ctx, out);
+         if (typeFirst) {
+            writer.writeString(WrappedMessage.WRAPPED_TYPE_NAME, "sample_bank_account.Account.Currency");
+         }
+         writer.writeBytes(WrappedMessage.WRAPPED_MESSAGE, new byte[]{0x08, 0x01});
+         if (!typeFirst) {
+            writer.writeString(WrappedMessage.WRAPPED_TYPE_NAME, "sample_bank_account.Account.Currency");
+         }
+         writer.flush();
+         assertThat(assertThrows(IOException.class, () -> ProtobufUtil.fromWrappedByteArray(ctx, out.toByteArray())))
+               .hasMessageContaining("Invalid WrappedMessage encoding");
+      }
    }
 
    @Test
